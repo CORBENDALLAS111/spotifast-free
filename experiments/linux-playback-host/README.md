@@ -10,8 +10,9 @@ on first launch.
 Everything else is shared with macOS. `bridge.js` runs the same
 `Diagnostics.js` in Spotify's page before Spotify's own scripts, and gives it
 the WebKit message channel it posts to. `main.js` speaks the macOS helper's
-protocol: JSON lines on stdin (`connect`, `query`, `media`, `show-sign-in`,
-`quit`) and the page's events on stdout. Spotify plays every song and ad
+protocol: JSON lines (`connect`, `query`, `media`, `show-sign-in`, `quit` and
+page events) over stdio on Linux or an authenticated loopback connection on
+Windows. Spotify plays every song and ad
 itself, with its own DRM and restrictions. Nothing is skipped or blocked.
 
 Spotify serves Electron's user agent a reduced page without the account

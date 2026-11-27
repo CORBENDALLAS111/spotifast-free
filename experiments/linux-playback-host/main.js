@@ -1,9 +1,8 @@
 // Spotifast Free's Linux and Windows playback helper: Spotify's web player in
 // castLabs Electron (Chromium with Widevine), the Linux counterpart of the
 // macOS helper (../macos-playback-host/Probe.swift). It speaks the same
-// protocol: JSON lines on stdin ({"cmd":"connect"|"query"|"show-sign-in"|
-// "quit"}) and the page's events, from Diagnostics.js, as JSON lines on
-// stdout. Spotify plays every song and ad itself, with its own DRM.
+// protocol: JSON lines over stdio on Linux or a loopback socket on Windows.
+// Spotify plays every song and ad itself, with its own DRM.
 'use strict';
 const { app, components, BrowserWindow } = require('electron');
 const path = require('path');
@@ -13,7 +12,19 @@ const PLAYER_URL = 'https://open.spotify.com/preferences';
 const LOGIN_URL = 'https://accounts.spotify.com/login?allow_password=1&continue=' + encodeURIComponent(PLAYER_URL);
 const headless = process.argv.includes('--headless');
 
-const out = (line) => process.stdout.write(line + '\n');
+const port = process.platform === 'win32' && Number(process.env.SPOTIFAST_HELPER_PORT);
+let transport;
+if (port) {
+  const token = process.env.SPOTIFAST_HELPER_TOKEN;
+  delete process.env.SPOTIFAST_HELPER_TOKEN;
+  delete process.env.SPOTIFAST_HELPER_PORT;
+  transport = require('net').createConnection({ host: '127.0.0.1', port });
+  transport.on('error', () => app.exit(1));
+  transport.once('close', () => app.quit());
+  transport.write(token);
+}
+
+const out = (line) => (transport || process.stdout).write(line + '\n');
 const note = (event) => out(JSON.stringify(event));
 
 // The helper keeps its own Spotify sign-in, apart from any browser.
@@ -169,7 +180,11 @@ app.whenReady().then(async () => {
   });
   if (!headless) win.show();
   win.loadURL(PLAYER_URL);
-  readline.createInterface({ input: process.stdin }).on('line', handle).on('close', () => app.quit());
+  if (transport || process.platform !== 'win32') {
+    readline.createInterface({ input: transport || process.stdin })
+      .on('line', handle).on('close', () => app.quit());
+  }
+  if (transport) note({ event: 'ready' });
 });
 
 app.on('window-all-closed', () => app.quit());

@@ -7,15 +7,15 @@
 //! Spotify Connect requests open.spotify.com sends for its own buttons
 //! (play a playlist from a song, next, seek, shuffle, repeat), sent by the
 //! page itself with its own sign-in. Commands go one JSON object per line on
-//! stdin; Spotify's playback state comes back on stdout into the same
+//! the helper's local channel; its playback state comes back into the same
 //! `LocalState` the librespot engine reports, so the player bar, Now Playing
 //! and the tray work unchanged.
 //!
 //! Fork-only: upstream Spotifast forbids a browser engine (see `AGENTS.md`).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -50,6 +50,7 @@ pub type OnAccount = Arc<dyn Fn(Account) + Send + Sync>;
 
 /// Queries waiting for the page's answer, by id.
 type Queries = Arc<Mutex<Pending>>;
+type CommandWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 #[derive(Default)]
 struct Pending {
@@ -147,7 +148,7 @@ pub fn save_free_sign_in(volume_dir: &std::path::Path, account: Option<&str>) {
 
 pub struct WebPlayer {
     child: Child,
-    stdin: Arc<Mutex<ChildStdin>>,
+    stdin: CommandWriter,
     state: Arc<Mutex<LocalState>>,
     queries: Queries,
     /// Tells the app about a change shown at once, as the reader does for
@@ -203,7 +204,10 @@ impl WebPlayer {
                 "../Helpers/SpotifastPlaybackProbe.app/Contents/MacOS/SpotifastPlaybackProbe",
             )];
         #[cfg(windows)]
-        let candidates = [windows_helper_path(exe.parent()?)];
+        let candidates = [exe
+            .parent()?
+            .join(ELECTRON_HELPER_DIR)
+            .join(WINDOWS_HELPER_EXE)];
         #[cfg(not(any(target_os = "macos", windows)))]
         let candidates = {
             let mut found = vec![
@@ -240,9 +244,23 @@ impl WebPlayer {
         })?;
         let mut command = Command::new(path);
         command.args(helper_args());
+        #[cfg(windows)]
+        {
+            let (child, stream) = start_windows_helper(command)?;
+            let writer = match stream.try_clone() {
+                Ok(writer) => writer,
+                Err(error) => {
+                    stop_child(child);
+                    return Err(error);
+                }
+            };
+            Self::from_transport(child, writer, stream, notify, on_account, ad_log)
+        }
+        #[cfg(not(windows))]
         Self::spawn(command, notify, on_account, ad_log)
     }
 
+    #[cfg(any(not(windows), test))]
     pub(crate) fn spawn(
         mut command: Command,
         notify: Notify,
@@ -254,8 +272,20 @@ impl WebPlayer {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let stdin = Arc::new(Mutex::new(child.stdin.take().expect("stdin is piped")));
+        let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
+        Self::from_transport(child, stdin, stdout, notify, on_account, ad_log)
+    }
+
+    fn from_transport(
+        child: Child,
+        writer: impl Write + Send + 'static,
+        stdout: impl Read + Send + 'static,
+        notify: Notify,
+        on_account: OnAccount,
+        ad_log: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
+        let stdin: CommandWriter = Arc::new(Mutex::new(Box::new(writer)));
         let state = Arc::new(Mutex::new(LocalState {
             connected: true,
             volume: u16::MAX,
@@ -265,7 +295,7 @@ impl WebPlayer {
         let reader_notify = Arc::clone(&notify);
         let queries: Queries = Arc::default();
         let answers = Arc::clone(&queries);
-        std::thread::Builder::new()
+        let reader = std::thread::Builder::new()
             .name("web-player-events".into())
             .spawn(move || {
                 let notify = reader_notify;
@@ -339,7 +369,11 @@ impl WebPlayer {
                 state.loading = false;
                 state.position_at = None;
                 notify(state.clone());
-            })?;
+            });
+        if let Err(error) = reader {
+            stop_child(child);
+            return Err(error);
+        }
         Ok(Self {
             child,
             stdin,
@@ -453,14 +487,78 @@ impl WebPlayer {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         log::warn!("web player helper did not quit; killing it");
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        stop_child(self.child);
     }
 }
 
+fn stop_child(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Electron is a GUI executable on Windows and can discard inherited stdio.
+/// It connects back to a short-lived loopback listener with a per-launch token.
 #[cfg(windows)]
-fn windows_helper_path(app_dir: &Path) -> PathBuf {
-    app_dir.join(ELECTRON_HELPER_DIR).join(WINDOWS_HELPER_EXE)
+fn start_windows_helper(mut command: Command) -> std::io::Result<(Child, std::net::TcpStream)> {
+    use std::io::{Error, ErrorKind};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let token = format!("{:032x}", rand::random::<u128>());
+    let mut child = command
+        .env(
+            "SPOTIFAST_HELPER_PORT",
+            listener.local_addr()?.port().to_string(),
+        )
+        .env("SPOTIFAST_HELPER_TOKEN", &token)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let mut received = [0; 32];
+                if stream
+                    .set_read_timeout(Some(Duration::from_millis(250)))
+                    .is_ok()
+                    && stream.read_exact(&mut received).is_ok()
+                    && received == token.as_bytes()
+                    && stream.set_read_timeout(None).is_ok()
+                    && stream
+                        .set_write_timeout(Some(Duration::from_secs(2)))
+                        .is_ok()
+                {
+                    return Ok((child, stream));
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => {
+                stop_child(child);
+                return Err(error);
+            }
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(Error::other(format!("playback helper exited: {status}")));
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                stop_child(child);
+                return Err(Error::new(
+                    ErrorKind::TimedOut,
+                    "playback helper did not connect",
+                ));
+            }
+            Err(error) => {
+                stop_child(child);
+                return Err(error);
+            }
+        }
+    }
 }
 
 fn is_account(event: &serde_json::Value) -> bool {
@@ -522,7 +620,7 @@ for line in sys.stdin:
 /// from any task (`WebPlayer::reader`).
 #[derive(Clone)]
 pub struct Reader {
-    stdin: Arc<Mutex<ChildStdin>>,
+    stdin: CommandWriter,
     queries: Queries,
 }
 
