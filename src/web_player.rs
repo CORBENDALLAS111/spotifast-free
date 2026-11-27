@@ -165,12 +165,13 @@ pub enum Unsupported {
 /// The helper app's bundle identifier, as its Info.plist names it.
 pub const HELPER_BUNDLE_ID: &str = "io.github.skanderkaroui.SpotifastFree.Helper";
 
-/// The Linux helper's folder (castLabs Electron with
-/// `experiments/linux-playback-host`) and its executable inside.
+/// The folder for the castLabs Electron helper on Linux and Windows.
 #[cfg(not(target_os = "macos"))]
-const LINUX_HELPER_DIR: &str = "spotifast-free-helper";
-#[cfg(not(target_os = "macos"))]
+const ELECTRON_HELPER_DIR: &str = "spotifast-free-helper";
+#[cfg(not(any(target_os = "macos", windows)))]
 const LINUX_HELPER_EXE: &str = "spotifast-free-helper";
+#[cfg(windows)]
+const WINDOWS_HELPER_EXE: &str = "electron.exe";
 
 /// How Spotifast starts the helper: hidden until Spotify's sign-in needs it.
 /// The macOS helper also takes `--web-player` (it doubles as a probe). The
@@ -179,6 +180,8 @@ const LINUX_HELPER_EXE: &str = "spotifast-free-helper";
 fn helper_args() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         &["--headless", "--web-player"]
+    } else if cfg!(windows) {
+        &["--headless"]
     } else {
         &["--headless", "--no-sandbox"]
     }
@@ -186,9 +189,9 @@ fn helper_args() -> &'static [&'static str] {
 
 impl WebPlayer {
     /// The helper app's executable: `SPOTIFAST_PLAYBACK_HELPER`, else where
-    /// the app ships it: inside the bundle on macOS, and on Linux in a
-    /// `spotifast-free-helper` folder beside this executable or in the
-    /// user's data folder, where the separate helper download unpacks.
+    /// the app ships it: inside the bundle on macOS, in a
+    /// `spotifast-free-helper` folder beside this executable on Windows,
+    /// or in that folder beside the executable or in the data folder on Linux.
     pub fn helper_path() -> Option<PathBuf> {
         if let Some(path) = std::env::var_os("SPOTIFAST_PLAYBACK_HELPER") {
             return Some(PathBuf::from(path));
@@ -199,9 +202,15 @@ impl WebPlayer {
             vec![exe.parent()?.join(
                 "../Helpers/SpotifastPlaybackProbe.app/Contents/MacOS/SpotifastPlaybackProbe",
             )];
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        let candidates = [windows_helper_path(exe.parent()?)];
+        #[cfg(not(any(target_os = "macos", windows)))]
         let candidates = {
-            let mut found = vec![exe.parent()?.join(LINUX_HELPER_DIR).join(LINUX_HELPER_EXE)];
+            let mut found = vec![
+                exe.parent()?
+                    .join(ELECTRON_HELPER_DIR)
+                    .join(LINUX_HELPER_EXE),
+            ];
             // XDG: an empty or relative XDG_DATA_HOME counts as unset.
             if let Some(data) = std::env::var_os("XDG_DATA_HOME")
                 .map(PathBuf::from)
@@ -210,7 +219,7 @@ impl WebPlayer {
                     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
                 })
             {
-                found.push(data.join(LINUX_HELPER_DIR).join(LINUX_HELPER_EXE));
+                found.push(data.join(ELECTRON_HELPER_DIR).join(LINUX_HELPER_EXE));
             }
             found
         };
@@ -447,6 +456,11 @@ impl WebPlayer {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[cfg(windows)]
+fn windows_helper_path(app_dir: &Path) -> PathBuf {
+    app_dir.join(ELECTRON_HELPER_DIR).join(WINDOWS_HELPER_EXE)
 }
 
 fn is_account(event: &serde_json::Value) -> bool {

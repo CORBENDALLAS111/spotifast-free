@@ -44,12 +44,12 @@ fn glew_library(lib: &std::path::Path) -> Option<&'static str> {
 
 fn main() {
     // Spotify Free plays through a helper running Spotify's web player:
-    // system WebKit on macOS, castLabs Electron on Linux. Windows has none
-    // yet. Code for it is under `cfg(free_helper)`.
+    // system WebKit on macOS, castLabs Electron on Linux and Windows.
+    // Code for it is under `cfg(free_helper)`.
     println!("cargo:rustc-check-cfg=cfg(free_helper)");
     if matches!(
         std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
-        Ok("macos" | "linux")
+        Ok("macos" | "linux" | "windows")
     ) {
         println!("cargo:rustc-cfg=free_helper");
     }

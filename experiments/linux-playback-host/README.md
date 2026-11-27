@@ -1,6 +1,6 @@
-# Linux playback host
+# Linux and Windows playback host
 
-Spotify Free on Linux, the counterpart of `../macos-playback-host`. macOS
+Spotify Free on Linux and Windows. macOS
 WebKit plays Spotify's DRM through FairPlay. Linux WebKitGTK offers no key
 system at all, so this host runs Spotify's unchanged web player in
 [castLabs Electron](https://github.com/castlabs/electron-releases) instead:
@@ -28,8 +28,15 @@ npm install
 ./node_modules/.bin/electron .              # visible, for signing in by hand
 ```
 
-The sign-in lives in its own profile (`~/.config/spotifast-free-helper`, or
-`SPOTIFAST_HELPER_PROFILE`), apart from any browser.
+When Spotifast opens the sign-in window, it shows Spotify's email and password
+form. The helper keeps its own sign-in profile (`~/.config/spotifast-free-helper`,
+on Linux or `%APPDATA%\spotifast-free-helper` on Windows). Set
+`SPOTIFAST_HELPER_PROFILE` to use a separate profile during testing.
+
+The Windows portable build places the helper beside `spotifast.exe`, at
+`spotifast-free-helper\electron.exe`. The packaging script
+`packaging/windows/stage-free-helper.ps1` assembles that folder from the
+same castLabs release used on Linux.
 
 ## Check
 

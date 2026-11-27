@@ -1,4 +1,4 @@
-// Spotifast Free's Linux playback helper: Spotify's unchanged web player in
+// Spotifast Free's Linux and Windows playback helper: Spotify's web player in
 // castLabs Electron (Chromium with Widevine), the Linux counterpart of the
 // macOS helper (../macos-playback-host/Probe.swift). It speaks the same
 // protocol: JSON lines on stdin ({"cmd":"connect"|"query"|"show-sign-in"|
@@ -10,7 +10,7 @@ const path = require('path');
 const readline = require('readline');
 
 const PLAYER_URL = 'https://open.spotify.com/preferences';
-const LOGIN_URL = 'https://accounts.spotify.com/login?continue=' + encodeURIComponent(PLAYER_URL);
+const LOGIN_URL = 'https://accounts.spotify.com/login?allow_password=1&continue=' + encodeURIComponent(PLAYER_URL);
 const headless = process.argv.includes('--headless');
 
 const out = (line) => process.stdout.write(line + '\n');
@@ -148,7 +148,9 @@ app.whenReady().then(async () => {
   });
   app.on('before-quit', () => { app.isQuitting = true; });
   win.webContents.on('console-message', (_e, _level, message) => {
-    if (message.startsWith('PROBE ')) onProbe(message.slice(6));
+    if (win.webContents.getURL().startsWith('https://open.spotify.com/') && message.startsWith('PROBE ')) {
+      onProbe(message.slice(6));
+    }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     win.loadURL(url);

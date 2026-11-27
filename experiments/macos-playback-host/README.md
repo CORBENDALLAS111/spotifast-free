@@ -23,7 +23,8 @@ the home feed's artwork, which nobody sees in the hidden window. The helper runs
 its **Log in** button (`data-testid="login-button"`), the helper shows its
 window with Spotify's own login page in a bare Safari-style bar (back,
 forward, the site with its lock, reload, and the usual shortcuts)
-(`accounts.spotify.com/login`, continuing back to the player page), and a
+(`accounts.spotify.com/login` with `allow_password=1` to show the password
+form, continuing back to the player page), and a
 command that arrives meanwhile waits (`control` with
 `how: "signing-in"`). Once the account button appears
 (`user-widget-link`), the window hides again and the waiting command runs.

@@ -1,0 +1,32 @@
+name: Windows portable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 portable
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Spotifast Free
+        run: cargo build --locked --release --no-default-features --bin spotifast
+      - name: Stage the portable app and Spotify sign-in helper
+        shell: pwsh
+        run: |
+          $app = 'dist\Spotifast-Free'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item target\release\spotifast.exe, README.md, LICENSE $app
+          ./packaging/windows/stage-free-helper.ps1 -AppDirectory $app
+          python ./packaging/windows/test-free-helper.py $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Spotifast-Free-Windows-x64
+          path: dist/Spotifast-Free/
+          if-no-files-found: error

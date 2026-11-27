@@ -413,7 +413,10 @@ final class PlaybackProbe: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 // behind a Log in button. It returns to the player page once
                 // signed in (the web player's own "continue" link).
                 var login = URLComponents(string: "https://accounts.spotify.com/login")!
-                login.queryItems = [URLQueryItem(name: "continue", value: playerURL.absoluteString)]
+                login.queryItems = [
+                    URLQueryItem(name: "continue", value: playerURL.absoluteString),
+                    URLQueryItem(name: "allow_password", value: "1"),
+                ]
                 // The login page reports itself signed out too; it is
                 // already showing, so it is not loaded again.
                 if webView.url?.host() != "accounts.spotify.com", let url = login.url {
