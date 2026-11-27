@@ -1,5 +1,5 @@
 pub(crate) fn authenticate(stream: &mut std::net::TcpStream, token: &str) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind};
+    use std::io::{Error, ErrorKind, Read};
     use std::time::Duration;
 
     // Winsock's accepted socket inherits the listener's nonblocking mode.

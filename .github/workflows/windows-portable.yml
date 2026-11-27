@@ -14,14 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - name: Build Spotifast Free
-        run: cargo build --locked --release --no-default-features --bin spotifast
       - name: Check the Windows helper connection
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force target | Out-Null
           rustc --test --edition=2024 src/web_player/windows_connection.rs -o target/windows-helper-connection-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./target/windows-helper-connection-test.exe
+      - name: Build Spotifast Free
+        run: cargo build --locked --release --no-default-features --bin spotifast
       - name: Stage the portable app and Spotify sign-in helper
         shell: pwsh
         run: |
