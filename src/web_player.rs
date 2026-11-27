@@ -22,6 +22,9 @@ use std::time::Instant;
 use crate::api::models::ArtistRef;
 use crate::player::{LocalState, LocalTrack, Playback, PlayerCommand, RepeatMode};
 
+#[cfg(windows)]
+mod windows_connection;
+
 /// The device id the app sees for this transport. It is never sent to the
 /// Web API: Free accounts cannot use Connect commands.
 pub const DEVICE_ID: &str = "spotifast-web-player";
@@ -182,7 +185,8 @@ fn helper_args() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         &["--headless", "--web-player"]
     } else if cfg!(windows) {
-        &["--headless"]
+        // Chromium interprets --headless on Windows and cannot show sign-in.
+        &[]
     } else {
         &["--headless", "--no-sandbox"]
     }
@@ -521,7 +525,7 @@ fn start_windows_helper(mut command: Command) -> std::io::Result<(Child, std::ne
     loop {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                if authenticate_windows_helper(&mut stream, &token).is_ok() {
+                if windows_connection::authenticate(&mut stream, &token).is_ok() {
                     return Ok((child, stream));
                 }
             }
@@ -549,30 +553,6 @@ fn start_windows_helper(mut command: Command) -> std::io::Result<(Child, std::ne
             }
         }
     }
-}
-
-#[cfg(windows)]
-fn authenticate_windows_helper(
-    stream: &mut std::net::TcpStream,
-    token: &str,
-) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind};
-    use std::time::Duration;
-
-    // Winsock's accepted socket inherits the listener's nonblocking mode.
-    // Both the handshake and the reader thread need blocking reads.
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-    let mut received = [0; 32];
-    stream.read_exact(&mut received)?;
-    if received != token.as_bytes() {
-        return Err(Error::new(
-            ErrorKind::PermissionDenied,
-            "invalid helper token",
-        ));
-    }
-    stream.set_read_timeout(None)?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))
 }
 
 fn is_account(event: &serde_json::Value) -> bool {
@@ -1190,30 +1170,6 @@ fn apply_event(state: &mut LocalState, event: &serde_json::Value, now: Instant) 
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_helper_reads_delayed_handshake_and_events() {
-        use std::net::{Ipv4Addr, TcpListener, TcpStream};
-        use std::time::Duration;
-
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (mut stream, _) = listener.accept().unwrap();
-        let token = "0123456789abcdef0123456789abcdef";
-        let sender = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(50));
-            client.write_all(token.as_bytes()).unwrap();
-            std::thread::sleep(Duration::from_millis(50));
-            writeln!(client, "{{\"event\":\"ready\"}}").unwrap();
-        });
-
-        authenticate_windows_helper(&mut stream, token).unwrap();
-        let mut ready = String::new();
-        BufReader::new(stream).read_line(&mut ready).unwrap();
-        assert_eq!(ready.trim_end(), r#"{"event":"ready"}"#);
-        sender.join().unwrap();
-    }
     use crate::player::LoadSpec;
     use serde_json::json;
 

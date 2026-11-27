@@ -18,7 +18,7 @@ def main(app_dir: Path) -> None:
         listener.listen()
         listener.settimeout(30)
         with subprocess.Popen(
-            [executable, "--headless"],
+            [executable],
             env={
                 **os.environ,
                 "SPOTIFAST_HELPER_PROFILE": profile,

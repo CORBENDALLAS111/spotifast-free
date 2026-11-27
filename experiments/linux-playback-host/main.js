@@ -10,9 +10,8 @@ const readline = require('readline');
 
 const PLAYER_URL = 'https://open.spotify.com/preferences';
 const LOGIN_URL = 'https://accounts.spotify.com/login?allow_password=1&continue=' + encodeURIComponent(PLAYER_URL);
-const headless = process.argv.includes('--headless');
-
 const port = process.platform === 'win32' && Number(process.env.SPOTIFAST_HELPER_PORT);
+const headless = Boolean(port) || process.argv.includes('--headless');
 let transport;
 if (port) {
   const token = process.env.SPOTIFAST_HELPER_TOKEN;

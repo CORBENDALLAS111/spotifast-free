@@ -17,13 +17,17 @@ jobs:
       - name: Build Spotifast Free
         run: cargo build --locked --release --no-default-features --bin spotifast
       - name: Check the Windows helper connection
-        run: cargo test --locked --release --no-default-features --lib web_player::tests::windows_helper_reads_delayed_handshake_and_events -- --exact
+        shell: pwsh
+        run: |
+          rustc --test --edition=2024 src/web_player/windows_connection.rs -o target/windows-helper-connection-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./target/windows-helper-connection-test.exe
       - name: Stage the portable app and Spotify sign-in helper
         shell: pwsh
         run: |
           $app = 'dist\Spotifast-Free'
           New-Item -ItemType Directory -Force $app | Out-Null
-          Copy-Item target\release\spotifast.exe, README.md, LICENSE $app
+          Copy-Item target\release\spotifast.exe, README.md, LICENSE, packaging\spotifast-portable.txt $app
           ./packaging/windows/stage-free-helper.ps1 -AppDirectory $app
           python ./packaging/windows/test-free-helper.py $app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
