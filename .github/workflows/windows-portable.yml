@@ -16,6 +16,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build Spotifast Free
         run: cargo build --locked --release --no-default-features --bin spotifast
+      - name: Check the Windows helper connection
+        run: cargo test --locked --release --no-default-features --lib web_player::tests::windows_helper_reads_delayed_handshake_and_events -- --exact
       - name: Stage the portable app and Spotify sign-in helper
         shell: pwsh
         run: |
